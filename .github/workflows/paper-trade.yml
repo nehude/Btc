@@ -1,0 +1,46 @@
+name: paper-trade
+
+on:
+  schedule:
+    # 1 min after each 15-min boundary. GitHub often runs these late;
+    # the bot backfills missed windows honestly (no future data used).
+    - cron: "1,16,31,46 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-trade
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stop if session finished
+        id: check
+        run: |
+          if [ -f state/FINISHED ]; then echo "done=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.done != '1'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        if: steps.check.outputs.done != '1'
+        run: pip install -r requirements.txt
+      - name: Paper trade
+        if: steps.check.outputs.done != '1'
+        run: python paper_trade.py
+      - name: Save results
+        if: steps.check.outputs.done != '1'
+        run: |
+          git config user.name "btc-paper-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add state
+          git diff --cached --quiet && exit 0
+          git commit -m "paper trade $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
